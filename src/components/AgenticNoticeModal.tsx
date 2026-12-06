@@ -41,7 +41,7 @@ export function AgenticNoticeModal({ open, onClose }: AgenticNoticeModalProps) {
 
   const handleAcknowledge = () => {
     try {
-      window.sessionStorage.setItem(AGENTIC_NOTICE_SEEN_KEY, '1');
+      window.localStorage.setItem(AGENTIC_NOTICE_SEEN_KEY, '1');
     } catch {
       // ignore storage errors
     }

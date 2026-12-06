@@ -55,7 +55,7 @@ const QUICK_PROMPTS: Array<{ label: string; text: string }> = [
 ];
 
 export default function AiConsolePanel() {
-  const { activeFile, selectedModel, byok, recordTelemetry, pushToast } = useWorkspace();
+  const { activeFile, selectedModel, byok, recordTelemetry, pushToast, requireAiKey } = useWorkspace();
 
   const [prompt, setPrompt] = useState<string>(QUICK_PROMPTS[0].text);
   const [attachActiveFile, setAttachActiveFile] = useState<boolean>(true);
@@ -65,6 +65,7 @@ export default function AiConsolePanel() {
 
   const runAiChat = async () => {
     if (loading || !prompt.trim()) return;
+    if (!requireAiKey()) return;
     setLoading(true);
     setResult(null);
 

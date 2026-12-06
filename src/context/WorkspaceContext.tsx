@@ -9,12 +9,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { pickFallbackChallenge } from '@/arenas/fallbackChallenges';
+import { ARENA_1_TOPICS, ARENA_2_TOPICS, pickFallbackChallenge } from '@/arenas/fallbackChallenges';
 import {
   computeGuardrailAuditScore,
   verifyGuardrailPreflight,
 } from '@/arenas/guardrailAuditor';
-import { pickFallbackGuardrailChallenge } from '@/arenas/guardrailChallenges';
+import { ARENA_3_TOPICS, pickFallbackGuardrailChallenge } from '@/arenas/guardrailChallenges';
 import { computeArenaScore, verifyChallengePreflight } from '@/arenas/preflightGate';
 import {
   clearArenaAdaptiveRules,
@@ -322,6 +322,7 @@ interface WorkspaceContextValue {
     topic: string,
     difficulty: ArenaDifficulty
   ) => Promise<boolean>;
+  loadBuiltInChallenge: (mode: ArenaMode) => Promise<boolean>;
   submitGuardrailAudit: () => Promise<GuardrailAuditScore | null>;
   // Unified 3-Arena Open-Ended Curriculum Engine
   curricula: CurriculaMap;
@@ -370,6 +371,10 @@ interface WorkspaceContextValue {
   toast: ToastNotice | null;
   pushToast: (tone: ToastNotice['tone'], text: string) => void;
   dismissToast: () => void;
+  byokPromptOpen: boolean;
+  openByokPrompt: () => void;
+  closeByokPrompt: () => void;
+  requireAiKey: () => boolean;
 }
 
 const DEFAULT_BYOK: ByokConfig = {
@@ -823,6 +828,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const dismissToast = useCallback(() => setToast(null), []);
+
+  // The BYOK dialog opens when a feature needs the learner's own key, not on Studio entry.
+  const [byokPromptOpen, setByokPromptOpen] = useState<boolean>(false);
+  const openByokPrompt = useCallback(() => setByokPromptOpen(true), []);
+  const closeByokPrompt = useCallback(() => setByokPromptOpen(false), []);
+
+  // For features the server only serves with the learner's key (BYOK_REQUIRED).
+  // Returns true when a key is connected; otherwise opens the BYOK dialog.
+  const requireAiKey = useCallback((): boolean => {
+    if (isByokActive) return true;
+    setByokPromptOpen(true);
+    return false;
+  }, [isByokActive]);
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => !prev);
@@ -1956,7 +1974,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const fallback = pickFallbackChallenge(arena, topic, difficulty);
         const report = await verifyChallengePreflight(fallback, 1);
         loadChallengeWorkspace(fallback, report);
-        pushToast('pass', `Loaded verified fallback: ${fallback.title}`);
+        pushToast('pass', `Loaded built-in challenge: ${fallback.title}`);
         return true;
       } finally {
         setIsGeneratingArena(false);
@@ -2187,6 +2205,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [isGeneratingArena, isRunningCode, loadGuardrailWorkspace, pushToast]
   );
 
+  // Loads the arena's first pre-verified challenge (no AI call, no key needed).
+  const loadBuiltInChallenge = useCallback(
+    (mode: ArenaMode): Promise<boolean> => {
+      if (mode === 'arena_3_guardrails') {
+        return loadFallbackGuardrailChallenge(ARENA_3_TOPICS[0], 'intermediate');
+      }
+      if (mode === 'arena_2_hallucination_lab') {
+        return loadFallbackArenaChallenge(mode, ARENA_2_TOPICS[0], 'intermediate');
+      }
+      if (mode === 'arena_1_bare_metal') {
+        return loadFallbackArenaChallenge(mode, ARENA_1_TOPICS[0], 'intermediate');
+      }
+      return Promise.resolve(false);
+    },
+    [loadFallbackArenaChallenge, loadFallbackGuardrailChallenge]
+  );
+
   const generateGuardrailChallenge = useCallback(
     async (
       topic: string,
@@ -2397,6 +2432,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     async (arena: CurriculumArena, rawProblemArea: string): Promise<boolean> => {
       const problemArea = rawProblemArea.trim();
       if (!problemArea || isBuildingCurriculum || isGeneratingArena) return false;
+      if (!requireAiKey()) return false;
 
       const budgetCheck = checkClientBudget('curriculum', isByokActive);
       setTokenBudget(budgetCheck.snapshot);
@@ -2516,6 +2552,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       selectedModel,
       recordTelemetry,
       pushToast,
+      requireAiKey,
     ]
   );
 
@@ -2523,6 +2560,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     async (arena: CurriculumArena): Promise<boolean> => {
       const existing = curriculaRef.current[arena];
       if (!existing || isBuildingCurriculum || isGeneratingArena) return false;
+      if (!requireAiKey()) return false;
 
       const budgetCheck = checkClientBudget('curriculum', isByokActive);
       setTokenBudget(budgetCheck.snapshot);
@@ -2609,6 +2647,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       buildByokHeaders,
       selectedModel,
       pushToast,
+      requireAiKey,
     ]
   );
 
@@ -3217,6 +3256,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       submitArenaSolution,
       generateGuardrailChallenge,
       loadFallbackGuardrailChallenge,
+      loadBuiltInChallenge,
       submitGuardrailAudit,
       curricula,
       activeCurriculumNodeId,
@@ -3255,6 +3295,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toast,
       pushToast,
       dismissToast,
+      byokPromptOpen,
+      openByokPrompt,
+      closeByokPrompt,
+      requireAiKey,
     }),
     [
       darkMode,
@@ -3308,6 +3352,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       submitArenaSolution,
       generateGuardrailChallenge,
       loadFallbackGuardrailChallenge,
+      loadBuiltInChallenge,
       submitGuardrailAudit,
       curricula,
       activeCurriculumNodeId,
@@ -3345,6 +3390,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toast,
       pushToast,
       dismissToast,
+      byokPromptOpen,
+      openByokPrompt,
+      closeByokPrompt,
+      requireAiKey,
     ]
   );
 

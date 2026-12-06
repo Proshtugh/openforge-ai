@@ -1,5 +1,4 @@
 import { LearnerIdentityButton } from '@/components/LearnerIdentityModal';
-import { useEffect } from 'react';
 import {
   Compass, Trophy,
   KeyRound,
@@ -48,12 +47,6 @@ export default function StudioHeader({
 
   const isByokActive = byok.enabled && byok.apiKey.trim().length > 0;
   const maskedKey = isByokActive ? maskApiKey(byok.apiKey) : '';
-
-  useEffect(() => {
-    if (!isByokActive) {
-      onOpenByok();
-    }
-  }, [isByokActive, onOpenByok]);
 
   // Preserve prop compatibility with parent caller after removing Trust Pool model dropdown
   void models;
