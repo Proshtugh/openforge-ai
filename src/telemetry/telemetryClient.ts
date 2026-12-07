@@ -233,6 +233,15 @@ export function enqueueTelemetryEvent(
   }
 }
 
+/** The local secret behind subjectId. The server re-derives subjectId from it to prove ownership. */
+function readSubjectSecret(): string | undefined {
+  try {
+    return window.localStorage.getItem(SECRET_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function flushTelemetryQueue(consentResponse?: {
   requestId: number;
   decision: 'granted' | 'denied';
@@ -249,6 +258,7 @@ export async function flushTelemetryQueue(consentResponse?: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subjectId,
+        subjectSecret: readSubjectSecret(),
         publicHandle,
         events: batch,
         consentResponse,

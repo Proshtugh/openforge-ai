@@ -38,10 +38,12 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function mapRow(row: LeaderboardRow, rank: number) {
+// subject_id is never returned: other endpoints key a learner's data on it, so the public board
+// only says whether a row belongs to the caller (isMe).
+function mapRow(row: LeaderboardRow, rank: number, callerSubjectId: string) {
   return {
     rank,
-    subjectId: row.subject_id,
+    isMe: callerSubjectId !== '' && row.subject_id.toLowerCase() === callerSubjectId,
     publicHandle: row.public_handle,
     localeCountry: row.locale_country,
     localeRegion: row.locale_region,
@@ -67,7 +69,8 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
   const scope = (url.searchParams.get('scope') || 'global').toLowerCase();
   const country = (url.searchParams.get('country') || '').trim().toUpperCase().slice(0, 16);
   const region = (url.searchParams.get('region') || '').trim().slice(0, 48);
-  const subjectId = (url.searchParams.get('subjectId') || '').trim();
+  const subjectIdParam = (url.searchParams.get('subjectId') || '').trim().toLowerCase();
+  const subjectId = /^subj_[a-f0-9]{16,64}$/.test(subjectIdParam) ? subjectIdParam : '';
   const limitRaw = Number(url.searchParams.get('limit') || 50);
   const limit = Number.isFinite(limitRaw) ? Math.max(5, Math.min(100, Math.round(limitRaw))) : 50;
 
@@ -95,12 +98,12 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
     .bind(...bindings, limit)
     .all<LeaderboardRow>();
 
-  const entries = (topRows.results || []).map((row, idx) => mapRow(row, idx + 1));
+  const entries = (topRows.results || []).map((row, idx) => mapRow(row, idx + 1, subjectId));
 
   // Fetch caller's own standing even if outside top N
   let callerStanding: ReturnType<typeof mapRow> | null = null;
-  if (/^subj_[a-f0-9]{16,64}$/i.test(subjectId)) {
-    const existing = entries.find((e) => e.subjectId === subjectId);
+  if (subjectId) {
+    const existing = entries.find((e) => e.isMe);
     if (existing) {
       callerStanding = existing;
     } else {
@@ -124,7 +127,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }) => {
           .bind(...bindings, selfRow.final_score)
           .first<{ cnt: number }>();
 
-        callerStanding = mapRow(selfRow, (higher?.cnt ?? 0) + 1);
+        callerStanding = mapRow(selfRow, (higher?.cnt ?? 0) + 1, subjectId);
       }
     }
   }
