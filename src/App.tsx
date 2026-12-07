@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpen, X } from 'lucide-react';
-import { AgenticNoticeModal, DiagnosticsPacingToast } from '@/components/AgenticNoticeModal';
+import {
+  AGENTIC_NOTICE_SEEN_KEY,
+  AgenticNoticeModal,
+  DiagnosticsPacingToast,
+} from '@/components/AgenticNoticeModal';
 import AdminConsoleModal from '@/components/AdminConsoleModal';
 import ByokModal from '@/components/ByokModal';
 import ConsentRequestModal from '@/components/ConsentRequestModal';
 import LeaderboardModal from '@/components/LeaderboardModal';
 import LearnerIdentityModal from '@/components/LearnerIdentityModal';
 import { flushTelemetryQueue } from '@/telemetry/telemetryClient';
-import FirstVisitGuide, { FIRST_VISIT_GUIDE_KEY } from '@/components/FirstVisitGuide';
+import FirstVisitGuide from '@/components/FirstVisitGuide';
 import InteractiveTour, { STUDIO_TOUR_SEEN_KEY } from '@/components/InteractiveTour';
 import LandingPage from '@/components/LandingPage';
 import StudioHeader from '@/components/StudioHeader';
@@ -56,6 +60,12 @@ function StudioShell() {
     toast,
     pushToast,
     dismissToast,
+    byokPromptOpen: byokModalOpen,
+    openByokPrompt,
+    closeByokPrompt,
+    activeChallenge,
+    activeGuardrailChallenge,
+    loadBuiltInChallenge,
   } = useWorkspace();
 
   const [showLanding, setShowLanding] = useState<boolean>(
@@ -64,11 +74,9 @@ function StudioShell() {
   const [models, setModels] = useState<ModelOption[]>(FALLBACK_MODELS);
   const [modelsLoading, setModelsLoading] = useState<boolean>(true);
   const [vaultSealed, setVaultSealed] = useState<boolean>(false);
-  const [byokModalOpen, setByokModalOpen] = useState<boolean>(false);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [agenticNoticeOpen, setAgenticNoticeOpen] = useState<boolean>(false);
-  const [agenticNoticeAck, setAgenticNoticeAck] = useState<boolean>(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState<boolean>(false);
   const [adminConsoleOpen, setAdminConsoleOpen] = useState<boolean>(false);
   const [identityModalOpen, setIdentityModalOpen] = useState<boolean>(false);
@@ -143,23 +151,13 @@ function StudioShell() {
     void flushTelemetryQueue();
   }, [showLanding]);
 
-  // First-visit guide on landing page
-  useEffect(() => {
-    if (!showLanding) return;
-    try {
-      if (!window.localStorage.getItem(FIRST_VISIT_GUIDE_KEY)) {
-        setGuideOpen(true);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [showLanding]);
+  // The landing page explains the arenas itself; the 5-step guide opens only from its buttons.
 
   const isByokActive = byok.enabled && byok.apiKey.trim().length > 0;
 
-  // First-visit spotlight tour upon entering Studio
+  // First-visit spotlight tour upon entering Studio (no key needed to look around)
   useEffect(() => {
-    if (showLanding || guideOpen || byokModalOpen || !isByokActive) return;
+    if (showLanding || guideOpen || byokModalOpen) return;
     try {
       if (!window.localStorage.getItem(STUDIO_TOUR_SEEN_KEY)) {
         const timer = window.setTimeout(() => setTourOpen(true), 450);
@@ -168,21 +166,22 @@ function StudioShell() {
     } catch {
       // Ignore storage errors
     }
-  }, [showLanding, guideOpen, byokModalOpen, isByokActive]);
+  }, [showLanding, guideOpen, byokModalOpen]);
 
-  // Show Agentic Studio Notice every time Studio is opened (after BYOK, Guide, and Tour close)
+  // Token-usage notice: once per device, after the learner has connected a key and seen the tour
   useEffect(() => {
-    if (showLanding || !isByokActive || byokModalOpen || guideOpen || tourOpen || agenticNoticeAck) return;
+    if (showLanding || !isByokActive || byokModalOpen || guideOpen || tourOpen) return;
     try {
       const tourSeen = Boolean(window.localStorage.getItem(STUDIO_TOUR_SEEN_KEY));
-      if (tourSeen) {
+      const noticeSeen = Boolean(window.localStorage.getItem(AGENTIC_NOTICE_SEEN_KEY));
+      if (tourSeen && !noticeSeen) {
         const timer = window.setTimeout(() => setAgenticNoticeOpen(true), 350);
         return () => window.clearTimeout(timer);
       }
     } catch {
       // Ignore storage errors
     }
-  }, [showLanding, isByokActive, byokModalOpen, guideOpen, tourOpen, agenticNoticeAck]);
+  }, [showLanding, isByokActive, byokModalOpen, guideOpen, tourOpen]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -238,7 +237,16 @@ function StudioShell() {
 
   const handleLaunchStudio = (targetMode?: ArenaMode) => {
     if (targetMode) {
+      // Keep a mission already in progress for this arena; otherwise start the
+      // learner on the arena's built-in challenge so there is a task to work on.
+      const hasMissionForArena =
+        targetMode === 'arena_3_guardrails'
+          ? Boolean(activeGuardrailChallenge)
+          : activeChallenge?.arena === targetMode;
       setArenaMode(targetMode);
+      if (targetMode !== 'studio' && !hasMissionForArena) {
+        void loadBuiltInChallenge(targetMode);
+      }
     }
     window.location.hash = 'studio';
     setShowLanding(false);
@@ -247,7 +255,6 @@ function StudioShell() {
   const handleReturnHome = () => {
     setTourOpen(false);
     setAgenticNoticeOpen(false);
-    setAgenticNoticeAck(false);
     window.history.replaceState(null, '', window.location.pathname);
     setShowLanding(true);
   };
@@ -265,7 +272,7 @@ function StudioShell() {
             models={models}
             modelsLoading={modelsLoading}
             vaultSealed={vaultSealed}
-            onOpenByok={() => setByokModalOpen(true)}
+            onOpenByok={openByokPrompt}
             onReturnHome={handleReturnHome}
             onStartTour={() => setTourOpen(true)}
             onOpenLeaderboard={() => setLeaderboardOpen(true)}
@@ -286,11 +293,11 @@ function StudioShell() {
             />
           </main>
 
-          <ByokModal open={byokModalOpen} onClose={() => setByokModalOpen(false)} />
+          <ByokModal open={byokModalOpen} onClose={closeByokPrompt} />
 
           <InteractiveTour open={tourOpen} onClose={() => setTourOpen(false)} />
 
-          <AgenticNoticeModal open={agenticNoticeOpen} onClose={() => { setAgenticNoticeOpen(false); setAgenticNoticeAck(true); }} />
+          <AgenticNoticeModal open={agenticNoticeOpen} onClose={() => setAgenticNoticeOpen(false)} />
 
           <DiagnosticsPacingToast />
 

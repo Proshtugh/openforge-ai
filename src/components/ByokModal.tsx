@@ -54,10 +54,6 @@ const DEFAULT_MODEL_BY_PROVIDER: Record<ByokProvider, string> = {
 export default function ByokModal({ open, onClose }: ByokModalProps) {
   const { byok, setByok, clearByok } = useWorkspace();
 
-  const isByokActive = byok.enabled && byok.apiKey.trim().length > 0;
-  const safeClose = () => {
-    if (isByokActive) onClose();
-  };
   const [activeTab, setActiveTab] = useState<'configure' | 'tutorial'>('configure');
   const [provider, setProvider] = useState<ByokProvider>(byok.provider);
   const [apiKey, setApiKey] = useState<string>(byok.apiKey);
@@ -88,7 +84,7 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') safeClose();
+      if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -229,7 +225,7 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
-      onClick={safeClose}
+      onClick={onClose}
     >
       <div
         role="dialog"
@@ -248,7 +244,7 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
           </div>
           <button
             type="button"
-            onClick={safeClose}
+            onClick={onClose}
             aria-label="Close BYOK settings"
             className="p-1 rounded-md text-slate-400 hover:text-[#D94E2A]"
           >

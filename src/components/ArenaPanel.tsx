@@ -25,8 +25,6 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { ARENA_1_TOPICS, ARENA_2_TOPICS } from '@/arenas/fallbackChallenges';
-import { ARENA_3_TOPICS } from '@/arenas/guardrailChallenges';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import type { ArenaDifficulty } from '@/types/arena';
 import type { CurriculumArena } from '@/types/curriculum';
@@ -97,9 +95,8 @@ export default function ArenaPanel() {
     isGeneratingArena,
     generationStage,
     generationNotice,
-    loadFallbackArenaChallenge,
+    loadBuiltInChallenge,
     submitArenaSolution,
-    loadFallbackGuardrailChallenge,
     submitGuardrailAudit,
     curricula,
     activeCurriculumNodeId,
@@ -183,13 +180,7 @@ export default function ArenaPanel() {
   };
 
   const handleFallback = () => {
-    if (targetArena === 'arena_3_guardrails') {
-      void loadFallbackGuardrailChallenge(ARENA_3_TOPICS[0], 'intermediate');
-    } else if (targetArena === 'arena_2_hallucination_lab') {
-      void loadFallbackArenaChallenge('arena_2_hallucination_lab', ARENA_2_TOPICS[0], 'intermediate');
-    } else {
-      void loadFallbackArenaChallenge('arena_1_bare_metal', ARENA_1_TOPICS[0], 'intermediate');
-    }
+    void loadBuiltInChallenge(targetArena);
   };
 
   const handleSealReceipt = async () => {
