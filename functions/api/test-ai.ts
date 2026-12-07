@@ -1,9 +1,3 @@
-interface Env {
-  GROQ_API_KEY?: string;
-  CEREBRAS_API_KEY?: string;
-  OPENROUTER_API_KEY?: string;
-}
-
 interface ProviderConfig {
   id: 'groq' | 'cerebras' | 'openrouter' | 'custom';
   label: string;
@@ -50,18 +44,6 @@ function jsonResponse(body: unknown, status = 200): Response {
       'Cache-Control': 'no-store',
     },
   });
-}
-
-function hasSecret(value?: string): boolean {
-  if (!value) return false;
-  const trimmed = value.trim();
-  const lower = trimmed.toLowerCase();
-  return (
-    trimmed.length > 8 &&
-    !lower.startsWith('your_') &&
-    !lower.startsWith('replace_with_') &&
-    !lower.startsWith('paste_your_')
-  );
 }
 
 function maskFingerprint(key: string): string {
@@ -258,7 +240,8 @@ function resolveStrictByokProvider(request: Request): {
   };
 }
 
-export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+// No server secrets are read here: this route only relays the learner's own (BYOK) key.
+export const onRequestPost: PagesFunction = async ({ request }) => {
   let userPrompt =
     'Confirm Nikash Tarka relay connectivity and share one clean Python debugging tip.';
 
@@ -271,13 +254,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     // Allow empty POST body with default diagnostic prompt.
   }
 
-  // STRICT BYOK ISOLATION: If learner supplies a BYOK key, NEVER fall back to Trust Pool.
+  // This route only verifies a learner's own key. It never spends the server's provider keys,
+  // so a request without a BYOK key is rejected instead of falling back to the Trust Pool.
   const byokCheck = resolveStrictByokProvider(request);
-  const keySource: 'learner_byok' | 'trust_pool' = byokCheck.present
-    ? 'learner_byok'
-    : 'trust_pool';
+  const keySource = 'learner_byok' as const;
 
-  if (byokCheck.present && byokCheck.error) {
+  if (!byokCheck.present) {
+    return jsonResponse(
+      {
+        ok: false,
+        keySource,
+        code: 'BYOK_REQUIRED',
+        error:
+          'Trust Pool is disabled. Open BYOK Settings and connect your own API key (Groq free tier recommended).',
+      },
+      401
+    );
+  }
+
+  if (byokCheck.error || !byokCheck.provider) {
     return jsonResponse(
       {
         ok: false,
@@ -290,67 +285,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     );
   }
 
-  const trustPool: ProviderConfig[] = [
-    {
-      id: 'groq',
-      label: 'Groq',
-      url: 'https://api.groq.com/openai/v1/chat/completions',
-      model: 'openai/gpt-oss-20b',
-      apiKey: env.GROQ_API_KEY,
-      extraBody: {
-        max_completion_tokens: 1024,
-        reasoning_effort: 'low',
-      },
-    },
-    {
-      id: 'cerebras',
-      label: 'Cerebras',
-      url: 'https://api.cerebras.ai/v1/chat/completions',
-      model: 'llama3.1-8b',
-      apiKey: env.CEREBRAS_API_KEY,
-      extraBody: {
-        max_tokens: 512,
-      },
-    },
-    {
-      id: 'openrouter',
-      label: 'OpenRouter',
-      url: 'https://openrouter.ai/api/v1/chat/completions',
-      model: 'openrouter/free',
-      apiKey: env.OPENROUTER_API_KEY,
-      extraHeaders: {
-        'HTTP-Referer': 'https://nikashtarka.com',
-        'X-Title': 'Nikash Tarka Stage 1 Relay',
-      },
-      extraBody: {
-        max_tokens: 1024,
-      },
-    },
-  ];
-
+  const byokProvider = byokCheck.provider;
   const providerPool: ProviderConfig[] =
-  byokCheck.present && byokCheck.provider
-    ? byokCheck.provider.id === 'openrouter' && byokCheck.provider.model === 'openrouter/free'
+    byokProvider.id === 'openrouter' && byokProvider.model === 'openrouter/free'
       ? [
-          byokCheck.provider,
-          { ...byokCheck.provider, label: 'OpenRouter (Your BYOK • Retry 1)' },
-          { ...byokCheck.provider, label: 'OpenRouter (Your BYOK • Retry 2)' },
+          byokProvider,
+          { ...byokProvider, label: 'OpenRouter (Your BYOK • Retry 1)' },
+          { ...byokProvider, label: 'OpenRouter (Your BYOK • Retry 2)' },
         ]
-      : [byokCheck.provider]
-    : trustPool.filter((p) => hasSecret(p.apiKey));
-
-  if (providerPool.length === 0) {
-    return jsonResponse(
-      {
-        ok: false,
-        keySource,
-        code: 'NO_PROVIDERS_CONFIGURED',
-        error:
-          'No free-tier AI provider keys are configured on the server yet. Add at least one key in .dev.vars (local) or Cloudflare Pages Secrets (production).',
-      },
-      503
-    );
-  }
+      : [byokProvider];
 
   const failoverTrace: FailoverTrace[] = [];
 
@@ -422,10 +365,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       ok: false,
       keySource,
       keyFingerprint: byokCheck.fingerprint,
-      code: byokCheck.present ? 'BYOK_VERIFICATION_FAILED' : 'ALL_PROVIDERS_FAILED',
-      error: byokCheck.present
-        ? failoverTrace[0]?.reason || 'Your BYOK key failed verification (no Trust Pool fallback used).'
-        : 'All configured open-weight providers failed or timed out.',
+      code: 'BYOK_VERIFICATION_FAILED',
+      error: failoverTrace[0]?.reason || 'Your BYOK key failed verification (no Trust Pool fallback used).',
       failoverTrace,
     },
     502
