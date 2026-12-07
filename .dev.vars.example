@@ -1,0 +1,14 @@
+# Copy to .dev.vars (gitignored) for `npm run pages:dev`. All of these are optional.
+
+# AI providers. A free Groq key is enough to try every feature.
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+CEREBRAS_API_KEY=
+
+# Admin console (/api/admin-console), sent by the client as X-Admin-Token
+ADMIN_CONSOLE_TOKEN=
+
+# Signs integrity-ledger receipts (/api/integrity-ledger)
+INTEGRITY_VAULT_SECRET=
+
+APP_ENV=development
