@@ -10,7 +10,7 @@ interface LeaderboardModalProps {
 
 interface LeaderboardEntry {
   rank: number;
-  subjectId: string;
+  isMe: boolean;
   publicHandle: string;
   localeCountry: string;
   localeRegion: string;
@@ -284,10 +284,10 @@ export default function LeaderboardModal({ open, onClose }: LeaderboardModalProp
               </thead>
               <tbody className="divide-y divide-[#1E293B]/60 font-mono text-[11px]">
                 {entries.map((entry) => {
-                  const isMe = entry.subjectId === subjectId;
+                  const isMe = entry.isMe;
                   return (
                     <tr
-                      key={entry.subjectId}
+                      key={`${entry.rank}-${entry.publicHandle}`}
                       className={
                         isMe
                           ? 'bg-teal-500/10 text-white'

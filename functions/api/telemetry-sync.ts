@@ -29,6 +29,8 @@ interface IncomingTelemetryEvent {
 
 interface SyncRequestBody {
   subjectId: string;
+  /** The learner's local secret (the hex part of the Recovery Key). Proves ownership of subjectId. */
+  subjectSecret?: string;
   publicHandle?: string;
   localeOverride?: { country?: string; region?: string; city?: string };
   events?: IncomingTelemetryEvent[];
@@ -44,6 +46,22 @@ function json(data: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * subjectId is public (it is the learner's pseudonymous key), so it cannot be the credential.
+ * The client derives it as subj_ + sha256('nikash-tarka:' + secret)[:32]; the caller proves
+ * ownership by sending that secret, which is never stored or logged here.
+ */
+async function ownsSubject(subjectId: string, secret: unknown): Promise<boolean> {
+  if (typeof secret !== 'string' || !/^[a-f0-9]{32,96}$/i.test(secret)) return false;
+  const hash = await sha256Hex(`nikash-tarka:${secret.toLowerCase()}`);
+  return subjectId.toLowerCase() === `subj_${hash.slice(0, 32)}`;
 }
 
 function difficultyWeight(diff?: string): number {
@@ -70,6 +88,9 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
   if (!/^subj_[a-f0-9]{16,64}$/i.test(subjectId)) {
     return json({ ok: false, error: 'Invalid pseudonymous subjectId.' }, 400);
   }
+  if (!(await ownsSubject(subjectId, body.subjectSecret))) {
+    return json({ ok: false, code: 'SUBJECT_PROOF_REQUIRED', error: 'subjectSecret does not match subjectId.' }, 403);
+  }
 
   const cf = (request as Request & { cf?: Record<string, string> }).cf || {};
   const country = (body.localeOverride?.country || cf.country || 'GLOBAL').slice(0, 16).toUpperCase();
@@ -92,14 +113,16 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
     .run();
 
   // 2. Process explicit user consent decision if provided
-  if (body.consentResponse) {
+  // Only a pending request can be answered, and only with granted or denied, so an admin revoke stays final.
+  const consentDecision = body.consentResponse?.decision;
+  if (body.consentResponse && (consentDecision === 'granted' || consentDecision === 'denied')) {
     const { requestId, decision, disclosedProfile } = body.consentResponse;
     const safeProfile =
       decision === 'granted' && disclosedProfile ? JSON.stringify(disclosedProfile).slice(0, 1000) : null;
     await env.DB.prepare(
       `UPDATE consent_requests
        SET status = ?, disclosed_profile_json = ?, responded_at = datetime('now')
-       WHERE id = ? AND subject_id = ?`
+       WHERE id = ? AND subject_id = ? AND status = 'pending'`
     )
       .bind(decision, safeProfile, requestId, subjectId)
       .run();
